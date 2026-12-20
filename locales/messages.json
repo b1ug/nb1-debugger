@@ -1298,6 +1298,11 @@
       "zh-CN": "未启动"
     },
     {
+      "key": "playback.suppressed",
+      "en": "Playback is disabled by the current policy.",
+      "zh-CN": "当前策略已禁止播放。"
+    },
+    {
       "key": "polish.27",
       "en": "Result unknown. Check status.",
       "zh-CN": "结果未知，请查询状态。"
