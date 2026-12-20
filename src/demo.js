@@ -88,6 +88,7 @@
         if (!value?.error || typeof value.error.code !== "string" || typeof value.error.message !== "string") throw Error("Invalid error response");
         const error = Error(response.status + " " + value.error.code + ": " + value.error.message);
         error.httpStatus = response.status;
+        error.code = value.error.code;
         error.rejected = ({400: ["invalid_request"], 404: ["not_found"], 409: ["device_busy", "job_conflict"], 422: ["unsupported_capability"], 429: ["job_capacity"]})[response.status]?.includes(value.error.code) || false;
         throw error;
       }
@@ -256,7 +257,7 @@
     $("play-feedback").dataset.recoveryState = recoveryState();
     $("preview").disabled = submitting || previewing;
     $("new-run").disabled = submitting || previewing;
-    $("query").disabled = !task || submitting || queryingTask === task;
+    $("query").disabled = !task || task.suppressed || submitting || queryingTask === task;
     $("play-query").disabled = $("query").disabled;
     $("play-new-run").disabled = $("new-run").disabled;
     $("play-recovery").hidden = !task?.unknown || submitting;
@@ -384,15 +385,21 @@
   }
   function reportDraft(error) { $("play-feedback").dataset.previewError = "true"; playFeedback("Check the draft: " + error.message, true); $("error-detail").textContent = error.message; }
   function rememberTask() {
-    if (!task) return;
+    if (!task || task.suppressed) return;
     try { const history = JSON.parse(sessionStorage.getItem(taskKey + ".history") || "[]"); sessionStorage.setItem(taskKey + ".history", JSON.stringify([...history.slice(-7), task])); } catch (_) { /* Keep the visible ID if storage is unavailable. */ }
   }
-  function saveTask() { try { sessionStorage.setItem(taskKey, JSON.stringify(task)); } catch (_) { /* The in-page ID remains available. */ } }
+  function saveTask() {
+    try {
+      // A policy rejection creates no Job to reconcile on the next page load.
+      if (task?.suppressed) sessionStorage.removeItem(taskKey);
+      else sessionStorage.setItem(taskKey, JSON.stringify(task));
+    } catch (_) { /* The in-page ID remains available. */ }
+  }
   function showTask() {
     const starting = submitting && task?.unknown && !task.job && !task.rejected;
     const state = starting ? "submitting" : task?.unknown ? "unknown" : task?.rejected ? "failed" : task?.job?.status || "idle";
     const label = starting ? "Starting…" : task?.unknown ? "Result unknown" : task?.rejected ? "Not started" : states[task?.job?.status] || "No active Job";
-    $("job-id").textContent = task?.id || "—";
+    $("job-id").textContent = task?.suppressed ? "—" : task?.id || "—";
     $("job-status").textContent = label; $("job-status").dataset.state = state;
     $("job-status").closest(".playback-card").dataset.jobState = state;
     $("job-progress").textContent = task?.job ? task.job.completed_steps + " / " + task.job.total_steps : "—";
@@ -450,7 +457,7 @@
     saveTask(); showTask(); playFeedback(unknownFeedback(), true);
   }
   async function queryJob(automatic = false) {
-    const captured = task; if (!pageActive || !captured || queryingTask === captured) return;
+    const captured = task; if (!pageActive || !captured || captured.suppressed || queryingTask === captured) return;
     if (!automatic && recovery?.task === captured) { clearTimeout(recovery.timer); recovery.timer = null; recovery.reason = null; recovery.attempts = 0; }
     const token = {task: captured, id: captured.id, epoch: pageEpoch}; queryToken = token;
     queryingTask = captured; updateButtons();
@@ -498,8 +505,16 @@
     } catch (error) {
       if (!submitted) playFeedback("Not started: " + error.message, true);
       else if (task === submitted) {
-        if (error.rejected) { clearRecovery(); task.unknown = false; task.rejected = true; saveTask(); showTask(); playFeedback("Not started: " + error.message, true); $("error-detail").textContent = error.message; }
-        else { uncertainJob(error); playFeedback(unknownFeedback(), true); }
+        const suppressed = error.httpStatus === 423 && error.code === "playback_suppressed";
+        if (error.rejected || suppressed) {
+          clearRecovery();
+          task.unknown = false;
+          task.rejected = true;
+          task.suppressed = suppressed;
+          saveTask(); showTask();
+          playFeedback(suppressed ? "Playback is disabled by the current policy." : "Not started: " + error.message, true);
+          $("error-detail").textContent = error.message;
+        } else { uncertainJob(error); playFeedback(unknownFeedback(), true); }
       }
     } finally { submitting = false; if (submitted && task === submitted && task.unknown) showTask(); updateButtons(); }
   }

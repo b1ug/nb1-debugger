@@ -31,6 +31,13 @@ jobs:
       - run: npm run build
       - run: npm run check:dist
       - run: npm run check:nightlab
+      - name: Check playback admission and recovery in Chromium
+        if: matrix.node == 22
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser"
+          "$RUNNER_TEMP/browser/bin/python" -m pip install --only-binary=:all: playwright==1.64.1
+          "$RUNNER_TEMP/browser/bin/python" -m playwright install --only-shell chromium
+          "$RUNNER_TEMP/browser/bin/python" -B scripts/test-playback.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: nb1-embedded-workbench-node-${{ matrix.node }}
