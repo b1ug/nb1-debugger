@@ -88,6 +88,7 @@
         if (!value?.error || typeof value.error.code !== "string" || typeof value.error.message !== "string") throw Error("Invalid error response");
         const error = Error(response.status + " " + value.error.code + ": " + value.error.message);
         error.httpStatus = response.status;
+        error.code = value.error.code;
         error.rejected = ({400: ["invalid_request"], 404: ["not_found"], 409: ["device_busy", "job_conflict"], 422: ["unsupported_capability"], 429: ["job_capacity"]})[response.status]?.includes(value.error.code) || false;
         throw error;
       }
